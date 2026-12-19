@@ -1,0 +1,218 @@
+Index
+· HTML
+<!DOCTYPE html>
+<html lang="ar">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>Sparkling 3D Bouquet</title>
+    <meta name="claude:search"
+        content="An interactive 3D sparkling flower bouquet in WebGL. Burgundy and champagne roses made of glowing crystal beads, pleated wrapping paper, a gold ribbon bow, snowflakes and a glowing spiral-to-heart light trail. Drag to rotate, scroll to zoom. Also called a crystal rose bouquet.">
+    <style>
+        html,
+        body {
+            margin: 0;
+            height: 100%;
+            background: #000;
+            overflow: hidden;
+            touch-action: none
+        }
+
+        canvas {
+            width: 100%;
+            height: 100%;
+            display: block
+        }
+
+        button {
+            position: fixed;
+            top: calc(env(safe-area-inset-top, 0px) + 12px);
+            right: 12px;
+            background: rgba(255, 255, 255, .12);
+            color: #fde7c8;
+            border: 1px solid rgba(255, 220, 180, .4);
+            border-radius: 20px;
+            padding: 8px 16px;
+            font: 14px sans-serif
+        }
+    </style>
+</head>
+
+<body>
+    <canvas id="c"></canvas><button id="rp">↻ إعادة</button>
+    <script>
+        const PI = Math.PI, GA = PI * (3 - Math.sqrt(5));
+        let seed = 2026; const rnd = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646 };
+        const ru = (a, b) => a + (b - a) * rnd();
+        const sm = (a, b, x) => { let t = Math.min(1, Math.max(0, (x - a) / (b - a + 1e-8))); return t * t * (3 - 2 * t) };
+        const mx = (a, b, t) => a * (1 - t) + b * t, cl = x => Math.min(1, Math.max(0, x));
+        const mc = (a, b, t) => [mx(a[0], b[0], t), mx(a[1], b[1], t), mx(a[2], b[2], t)];
+        const BU = [[.46, .08, .17], [.78, .24, .36], [.96, .52, .62], [1, .9, .93]], CH = [[.52, .41, .3], [.84, .75, .64], [.98, .93, .85], [1, .99, .96]];
+        const WD = [.36, .045, .11], WM = [.74, .18, .3], WR = [1, .78, .84];
+        const GD = [.62, .44, .24], GW = [.98, .77, .5], GB = [1, .91, .74], PW = [1, .97, .92], PE = [1, .74, .52];
+        const P = [], M = [];
+        function pt(p, c, s, o, ty = 0, tr = -1) { P.push(p[0], p[1], p[2], c[0], c[1], c[2], s, o, rnd() * 6.283, ty, tr) }
+        const cr = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+        function basis(d) { let l = Math.hypot(...d); const y = d.map(v => v / l); let r = [0, 0, 1]; if (Math.abs(y[2]) > .94) r = [1, 0, 0]; let x = cr(r, y); l = Math.hypot(...x); x = x.map(v => v / l); return [x, y, cr(x, y)] }
+        const T = (B, c, x, y, z) => [0, 1, 2].map(i => c[i] + x * B[0][i] + y * B[1][i] + z * B[2][i]);
+        // f(u,s)->xyz, cf(u,s)->[r,g,b,size]
+        function surf(f, nu, ns, cf, o, ctr, mesh = true) {
+            const g = [], cs = [];
+            for (let i = 0; i < nu; i++) { g.push([]); cs.push([]); for (let j = 0; j < ns; j++) { const u = i / (nu - 1), s = j / (ns - 1), p = f(u, s), c = cf(u, s); g[i].push(p); cs[i].push(c); pt(p, c, c[3], o) } }
+            if (mesh) for (let i = 0; i < nu - 1; i++)for (let j = 0; j < ns - 1; j++)for (const q of [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]]) {
+                const p = g[i + q[0]][j + q[1]], c = cs[i + q[0]][j + q[1]];
+                M.push(mx(ctr[0], p[0], .96), mx(ctr[1], p[1], .96), mx(ctr[2], p[2], .96), c[0] * .13, c[1] * .13, c[2] * .13, o)
+            }
+            return g
+        }
+        function cat(ctrl, n = 40) {
+            const p = ctrl.slice(); p.unshift(p[0].map((v, i) => 2 * v - p[1][i])); const L = ctrl.length; p.push(ctrl[L - 1].map((v, i) => 2 * v - ctrl[L - 2][i])); const out = [];
+            for (let i = 0; i < L - 1; i++)for (let k = 0; k < n; k++) { const t = k / n, t2 = t * t, t3 = t2 * t, [a, b, c, d] = [p[i], p[i + 1], p[i + 2], p[i + 3]]; out.push([0, 1, 2].map(j => .5 * (2 * b[j] + (-a[j] + c[j]) * t + (2 * a[j] - 5 * b[j] + 4 * c[j] - d[j]) * t2 + (-a[j] + 3 * b[j] - 3 * c[j] + d[j]) * t3))) }
+            out.push(ctrl[L - 1]); return out
+        }
+
+        // ---- wrap ----
+        function wrap() {
+            surf((u, s) => { const a = u * 2 * PI, h = -4.88 + .34 * Math.sin(a) ** 2 + .04 * Math.cos(12 * a), r = mx(1.06, .34, s ** .72) + .055 * Math.sin(16 * a) * (1 - .65 * s); return [r * Math.sin(a), mx(h, -2.12, s), r * Math.cos(a) * .78] }, 64, 28,
+                (u, s) => { const pl = .5 + .5 * Math.sin(u * 2 * PI * 16), e = sm(.08, 0, s), c = mc(mc(WD, WM, cl(.28 + .55 * pl + .18 * (1 - s))), WR, e * .8); return [...c, 2.6 + 1.8 * e + .8 * pl] }, .1, [0, -3.4, 0]);
+            for (const [sd, zb] of [[-1, .08], [1, 0]])
+                surf((u, s) => {
+                    const tx = sd * mx(2.74, -.35, u), ty = mx(sd < 0 ? .68 : .78, -.82, u ** 1.15), bx = sd * mx(.36, -.18, u);
+                    const bc = .52 + .55 * (1 - (u - .55) ** 2 * 1.8); return [mx(bx, tx, s), mx(-2.1, ty, s) + .05 * Math.sin(u * 22) * s, bc * mx(.62, .96, s) + zb - .55 * (1 - u) ** 1.8 * s + .03 * Math.sin(u * 30) * s]
+                }, 50, 30,
+                    (u, s) => { const pf = .5 + .5 * Math.sin(u * 42), rm = cl(sm(.9, 1, s) + sm(.92, 1, u) * .9 + sm(.06, 0, u) * .85); return [...mc(mc(WD, WM, cl(.25 + .58 * pf + .15 * s)), WR, rm * .9), 2.6 + 2.2 * rm + .7 * pf] }, .22, [0, -1, .5])
+        }
+        // ---- bow ----
+        function bow() {
+            const yc = -2.12, zf = .58, o = .3;
+            for (let i = 0; i < 90; i++) { const t = mx(-PI * .65, PI * .65, i / 89); for (let j = 0; j < 5; j++)pt([.44 * Math.sin(t), yc - .14 + j * .07, .42 * Math.cos(t) + .16], GB, 3.2, o) }
+            pt([0, yc, zf + .28], GW, 28, o, 1); pt([0, yc, zf + .3], PW, 20, o, 2); pt([0, yc, zf + .2], PW, 6, o);
+            for (const sd of [-1, 1]) for (const [xr, ya, wd, zb, yt] of [[1.42, .56, .26, .36, .1], [1.18, .28, .2, .26, -.22]])
+                surf((u, v) => { const a = u * PI, su = Math.sin(a), vv = v * 2 - 1; return [sd * (.14 + xr * su ** .78), yc + ya * Math.sin(2 * a) * .58 + yt * su + vv * wd * (.45 + .75 * su), zf + zb * su + .12 * Math.cos(vv * 1.4) * su + .05] }, 60, 9,
+                    (u, v) => { const e = sm(.68, 1, Math.abs(v * 2 - 1)); return [...mc(GW, PW, e * .85), 2.6 + 2.1 * e] }, o, 0, false);
+            for (const [ct, w] of [[[[-.1, yc - .08, zf + .14], [-.68, yc - .62, zf + .34], [-1.32, yc - 1.48, zf + .36], [-1.42, yc - 2.15, zf + .22], [-1.08, yc - 2.42, zf + .1]], .2], [[[.1, yc - .08, zf + .12], [.65, yc - .58, zf + .3], [.98, yc - 1.18, zf + .22], [.72, yc - 1.72, zf + .06], [.42, yc - 1.98, zf - .08]], .2]]) {
+                const c = cat(ct, 24), n = c.length;
+                surf((u, v) => { const i = Math.min(n - 2, Math.floor(u * (n - 1))), a = c[i], b = c[i + 1]; let t = [b[0] - a[0], b[1] - a[1], b[2] - a[2]]; const l = Math.hypot(...t) + 1e-8; t = t.map(x => x / l); let sv = cr(t, [0, 0, 1]); const sl = Math.hypot(...sv) + 1e-8; const wv = (v * 2 - 1) * mx(.13, w, u ** .7) / sl; return [a[0] + sv[0] * wv, a[1] + sv[1] * wv, a[2] + sv[2] * wv] }, n, 9,
+                    (u, v) => { const e = sm(.68, 1, Math.abs(v * 2 - 1)); return [...mc(GW, PW, Math.max(e, sm(.92, 1, u)) * .85), 2.7 + 2 * e] }, o + .04, 0, false)
+            }
+        }
+        // ---- roses etc ----
+        function rose(c, d, sc, ch, np, bud, ob) {
+            const B = basis(d), pal = ch ? CH : BU;
+            if (!bud) pt(T(B, c, 0, .14 * sc, 0), pal[2], 19 * sc, ob, 1);
+            for (let k = 0; k < np; k++) {
+                const q = k / Math.max(1, np - 1); let reach, lean, curl, span, ns, nu;
+                if (bud) { reach = sc * (.42 + .58 * q); lean = 6 + 30 * q ** 1.1; curl = .22 * q ** 1.3; span = 1.45 - .15 * q; ns = 7; nu = 9 }
+                else { reach = sc * (.28 + .78 * q ** .92); lean = 8 + 68 * q ** 1.08; curl = .58 * q ** 1.15; span = 1.18 + .34 * q; ns = q < .45 ? 8 : 10; nu = q < .4 ? 11 : 15 }
+                const ln = lean * PI / 180;
+                surf((U, S) => {
+                    const s = .08 + .92 * S, u = U * 2 - 1, cu = curl * sm(.56, 1, s), es = 1 - .28 * Math.abs(u) ** 2.35 + .13 * Math.exp(-((u / .38) ** 2)) * sm(.62, 1, s), ru = .032 * Math.sin(u * 4.2 + k * 1.9) * sm(.65, 1, s);
+                    const r = reach * (.14 + .86 * s) * (es * Math.sin(ln) + .22 * cu + ru), h = reach * (.04 + s * es * Math.cos(ln) - .24 * cu * (.7 + .3 * (1 - Math.abs(u)))), a = GA * k + u * span * .58;
+                    return T(B, c, r * Math.cos(a), h, r * Math.sin(a))
+                }, nu, ns,
+                    (U, S) => { const s = .08 + .92 * S, u = U * 2 - 1, rim = cl(sm(.82, 1, s) + .85 * sm(.86, 1, Math.abs(u)) * sm(.28, .72, s)); let col = mc(pal[0], pal[1], cl(.14 + .56 * s + .24 * q - .08 * u * u)); col = mc(col, pal[2], sm(.55, .95, s) * .55); col = mc(col, pal[3], rim * .95); return [...col, (2.35 + 1.9 * rim) * (.85 + .28 * sc)] },
+                    ob + .14 * q, c);
+                if (!bud && k >= np - 7 && k % 2 == 0) pt(T(B, c, 0, reach * .9, 0), pal[3], 14 * sc, ob + .14 * q, 2)
+            }
+        }
+        function stem(p) { const m = [p[0] * .09 + ru(-.18, .18), (-1.65 + p[1]) / 2 + .1, p[2] * .07 - .1], a = [p[0] * .18, -1.65, p[2] * .15 - .1]; for (let i = 0; i < 28; i++) { const t = i / 27; pt([0, 1, 2].map(j => (1 - t) ** 2 * a[j] + 2 * (1 - t) * t * m[j] + t * t * p[j]), GD, 2.5, .33) } }
+        function leaf(b, d, len, w) {
+            const B = basis(d); surf((u, s) => { const U = u * 2 - 1, pr = Math.sin(s * PI) ** .78 * (1 - .18 * s); return T(B, b, U * w * pr, s * len, -.16 * len * s ** 1.8 + .06 * w * (1 - Math.abs(U))) }, 9, 13,
+                (u, s) => { const U = u * 2 - 1, e = sm(.68, 1, Math.abs(U)), m = sm(.28, 0, Math.abs(U)); return [...mc(GD, GB, cl(e * .85 + m * .7)), 2.3 + 1.5 * e] }, .52, b)
+        }
+        function sprig(b, d, h, sp) {
+            const B = basis(d);
+            const bl = tp => { const n = 4 + Math.floor(rnd() * 3); for (let i = 0; i < n; i++) { const bp = [0, 1, 2].map(j => tp[j] + ru(-.07, .07)); for (let a = 0; a < 5; a++) { const an = a * 2 * PI / 5; pt(T(B, bp, .032 * Math.cos(an), 0, .032 * Math.sin(an)), PW, 2.7, .56) } pt(bp, GB, 3.8, .56) } if (rnd() < .35) pt(tp, PW, 10.5, .58, 2) };
+            for (let i = 0; i < 6; i++) {
+                const t0 = .25 + .65 * i / 5, ph = i * 2.15 + ru(-.3, .3), e = T(B, b, sp * (.45 + .55 * (i % 2)) * Math.cos(ph), h * (.55 + .5 * i / 5), sp * .45 * Math.sin(ph)), s0 = T(B, b, 0, h * t0 * .65, 0);
+                for (let k = 0; k < 12; k++) { const t = k / 11; pt([0, 1, 2].map(j => mx(s0[j], e[j], t)), GW, 2, .56) } bl(e)
+            }
+            bl(T(B, b, 0, h, 0))
+        }
+        function flake(c, r, o, tz, ty) {
+            const rot = v => { let [x, y, z] = v;[x, z] = [x * Math.cos(ty) + z * Math.sin(ty), -x * Math.sin(ty) + z * Math.cos(ty)];[x, y] = [x * Math.cos(tz) - y * Math.sin(tz), x * Math.sin(tz) + y * Math.cos(tz)]; return [x + c[0], y + c[1], z + c[2]] };
+            for (let k = 0; k < 6; k++) {
+                const a = k * PI / 3, dx = Math.cos(a), dy = Math.sin(a);
+                for (let i = 0; i <= 12; i++) { const rs = r * i / 12; pt(rot([rs * dx, rs * dy, 0]), [1, .96, .9], 3, o, 3) }
+                for (const [f, bl] of [[.3, .18], [.56, .34], [.79, .22]]) for (const sg of [-1, 1]) { const ba = a + sg * .92; for (let i = 0; i <= 5; i++) { const br = r * bl * i / 5; pt(rot([r * f * dx + br * Math.cos(ba), r * f * dy + br * Math.sin(ba), 0]), [1, .96, .9], 2.5, o, 3) } }
+            }
+            pt(c, GB, 30 * r, o, 1); pt(c, PW, 28 * r, o + .01, 2)
+        }
+        function trail() {
+            const ct = [[-.55, -5.22, .55], [.35, -4.8, .96], [1.32, -4.28, .76], [1.85, -3.65, .1], [1.15, -3.02, -.95], [-.78, -3.28, -1.08], [-2.02, -3.22, -.25], [-2.62, -2.42, .65], [-1.92, -1.55, 1.26], [-.18, -.82, 1.5], [1.52, -.68, 1.22], [2.68, -.45, .62], [3.08, .62, -.02], [2.55, 1.96, -.62], [2.95, 3.18, -.32], [2.38, 4.46, -.05], [1.18, 4.86, .14], [.12, 4.22, -.18], [-.95, 4.48, .12], [-2.18, 3.96, .26], [-2.92, 2.88, .02], [-2.58, 1.95, -.35]];
+            const c = cat(ct, 40), n = c.length;
+            c.forEach((p, i) => { const t = i / (n - 1), o = .6 + .34 * t; pt(p, PE, 3.4, o, 0, t); if (i % 4 == 0) pt(p, GW, 15, o, 1, t); if (i % 18 == 0) pt(p, PW, 5.6, o, 0, t); if (i % 32 == 6) pt(p, PW, 21.5, o + .01, 2, t) });
+            for (let i = 0; i < 400; i++) { const k = Math.floor(rnd() * n), t = k / (n - 1); pt(c[k].map(v => v + ru(-.2, .2)), mc(PE, PW, rnd()), ru(1.7, 3.8), .6 + .34 * t, 0, t) }
+            for (const [p, r, o, a, b] of [[[1.55, 4.78, .18], .58, .88, .12, -.12], [[-1.82, 4.06, .28], .5, .9, -.15, .14], [[1.78, .96, .88], .42, .78, .25, -.18], [[2.52, -.52, .76], .44, .74, -.1, -.22], [[.2, -.82, 1.48], .38, .72, .18, .04], [[-1.68, -1.66, 1.12], .26, .7, -.22, .18], [[-1.78, -3.28, .65], .3, .68, .14, .2], [[1.08, -4.18, .8], .29, .64, -.12, -.15]]) flake(p, r, o, a, b);
+            for (const [x, y, z, s] of [[-2.55, 2.72, .3, 20], [-2.82, 1.75, .25, 18], [-1.42, 4.48, .1, 19], [2.85, 2.22, -.2, 18], [-2.52, -.88, .65, 21], [1.98, -1.78, .55, 20], [-.88, -1.95, 1.25, 17], [2.28, -2.55, .35, 18], [0, 5.35, .2, 22], [-3.2, .4, .4, 19]]) pt([x, y, z], PW, s, ru(.68, .96), 2);
+            for (let i = 0; i < 300; i++)pt([ru(-3.6, 3.6), ru(-5.6, 5.6), ru(-2, 2)], GB, ru(1.6, 3.8), ru(.2, .98))
+        }
+        wrap(); bow();
+        for (const [p, d, s, ch, np, bud, o] of [[[0, .18, .82], [0, .44, .9], 1.18, 1, 28, 0, .34], [[-1.48, .94, .32], [-.4, .48, .78], 1.05, 0, 26, 0, .38], [[.82, 1.38, .26], [.24, .5, .83], 1.06, 0, 26, 0, .4], [[-.78, 2.26, -.06], [-.22, .58, .78], 1.04, 1, 26, 0, .42], [[.58, 2.86, -.34], [.14, .62, .77], .96, 0, 24, 0, .45], [[1.68, 2.14, -.1], [.56, .46, .69], .84, 1, 22, 0, .46], [[1.4, .36, .64], [.46, .42, .78], .7, 0, 20, 0, .44], [[-.62, 3.56, -.28], [-.18, .88, .44], .46, 0, 14, 1, .5], [[-2.08, 2.66, .04], [-.68, .66, .32], .38, 0, 13, 1, .51], [[2.34, 1.56, .08], [.76, .56, .32], .38, 0, 13, 1, .52]]) { rose(p, d, s, ch, np, bud, o); stem(p) }
+        for (const [b, d, l, w] of [[[-1.95, 1.1, .22], [-.96, .26, .1], 1.12, .34], [[-2.05, 1.52, .06], [-.88, .46, .02], .74, .24], [[1.98, .96, .26], [.96, .2, .12], 1.04, .32], [[1.16, 3.06, -.35], [.38, .92, -.08], .92, .26], [[1.24, 2.98, -.36], [.86, .5, -.05], .68, .2], [[1.06, 3, -.32], [-.28, .95, -.04], .6, .18], [[.8, .06, .7], [.78, -.35, .48], .56, .18]]) leaf(b, d, l, w);
+        for (const [b, d, h, s] of [[[0, .9, .42], [-.18, .94, .26], 1.35, .55], [[.22, .86, .34], [.24, .94, .22], 1.48, .52], [[-.55, 1.25, .25], [-.42, .88, .2], 1.15, .45], [[-1.42, 1.45, .28], [-.65, .72, .24], 1.12, .44], [[-1.15, 2.1, -.05], [-.52, .84, .12], 1.02, .42], [[-.12, 2.42, -.22], [.05, .98, .05], 1.38, .46], [[.98, 2.05, -.08], [.46, .88, .12], 1.08, .42], [[1.56, 1.5, .24], [.68, .7, .22], 1.05, .4], [[1.85, 2.22, -.08], [.78, .6, .15], .95, .36], [[-.82, .02, .65], [-.68, .55, .46], .78, .34], [[.72, -.02, .68], [.68, .52, .48], .76, .34], [[-1.82, 1.95, .14], [-.82, .55, .12], .88, .35], [[.38, 3.12, -.35], [-.18, .96, .06], .95, .34], [[1.18, 2.95, -.28], [.58, .8, .06], .9, .34]]) sprig(b, d, h, s);
+        trail();
+        // ---- GL ----
+        const cv = document.getElementById('c'), gl = cv.getContext('webgl', { antialias: true, alpha: false });
+        const VV = `attribute vec3 aPos;attribute vec3 aCol;attribute float aOrder;uniform mat4 uProj,uMV;varying vec3 vCol;varying float vOrder;void main(){vCol=aCol;vOrder=aOrder;gl_Position=uProj*uMV*vec4(aPos,1.0);}`;
+        const VF = `precision mediump float;uniform float uReveal;varying vec3 vCol;varying float vOrder;void main(){if(vOrder>uReveal)discard;float f=smoothstep(uReveal+.01,uReveal-.06,vOrder);gl_FragColor=vec4(vCol*f,1.0);}`;
+        const PV = `attribute vec3 aPos;attribute vec3 aCol;attribute float aSize;attribute float aOrder;attribute float aPhase;attribute float aType;attribute float aTrail;
+uniform mat4 uProj,uMV;uniform float uTime,uReveal,uScale;varying vec3 vCol;varying float vAlpha;varying float vType;
+void main(){vec4 e=uMV*vec4(aPos,1.0);gl_Position=uProj*e;vType=aType;
+if(aOrder>uReveal+.015){gl_PointSize=0.0;vAlpha=0.0;vCol=vec3(0.0);return;}
+float age=uReveal-aOrder;float ap=smoothstep(-.015,.045,age);float pop=exp(-pow((age-.022)/.032,2.0));
+float tw=.74+.26*sin(uTime*3.6+aPhase);if(aType>1.5&&aType<2.5)tw=.52+.48*sin(uTime*4.4+aPhase*1.7);
+float pulse=0.0;if(aTrail>=0.0){float h1=fract(uTime*.14),h2=fract(uTime*.14+.5);float d1=min(abs(aTrail-h1),1.0-abs(aTrail-h1)),d2=min(abs(aTrail-h2),1.0-abs(aTrail-h2));pulse=.72*exp(-pow(d1/.068,2.0))+.5*exp(-pow(d2/.068,2.0));}
+float dist=max(1.5,-e.z);float sf=ap*(1.0+.6*pop+.5*pulse);if(aType>1.5&&aType<2.5)sf*=(.72+.46*tw);
+gl_PointSize=clamp(aSize*uScale*(13.6/dist)*sf,1.0,108.0);
+vCol=clamp(aCol*(.88+.34*tw+.9*pop+.95*pulse),0.0,1.65);vAlpha=ap*(.88+.12*tw+.25*pop);}`;
+        const PF = `precision mediump float;varying vec3 vCol;varying float vAlpha;varying float vType;
+void main(){if(vAlpha<=.005)discard;vec2 p=gl_PointCoord*2.0-1.0;float r=length(p);if(r>1.0)discard;float I=0.0;vec3 oc=vCol;
+if(vType<.5){float co=exp(-r*r*14.0),h=exp(-r*r*4.2)*.46;I=(co+h)*.9;oc=mix(vCol,vec3(1.0,.99,.96),co*.45);}
+else if(vType<1.5){I=pow(clamp(1.0-r,0.0,1.0),2.4)*.28;}
+else if(vType<2.5){float ax=abs(p.x),ay=abs(p.y);float sh=exp(-ay*17.0)*pow(clamp(1.0-ax,0.0,1.0),1.55);float sv=exp(-ax*17.0)*pow(clamp(1.0-ay,0.0,1.0),1.55);
+float dx=abs(p.x*.7071-p.y*.7071),dy=abs(p.x*.7071+p.y*.7071);float dg=(exp(-dy*23.0)*pow(clamp(1.0-dx*1.4,0.0,1.0),2.1)+exp(-dx*23.0)*pow(clamp(1.0-dy*1.4,0.0,1.0),2.1))*.42;
+float ce=exp(-r*r*19.0);I=(ce*1.25+sh+sv+dg)*.95;oc=mix(vCol,vec3(1.0),clamp(ce+.38*(sh+sv),0.0,1.0));}
+else{float co=exp(-r*r*16.0),h=exp(-r*r*5.0)*.5;I=(co*1.15+h)*.92;oc=mix(vCol,vec3(1.0),co*.58);}
+gl_FragColor=vec4(oc*I*vAlpha,I*vAlpha);}`;
+        function prog(v, f) { const mk = (s, t) => { const h = gl.createShader(t); gl.shaderSource(h, s); gl.compileShader(h); return h }; const p = gl.createProgram(); gl.attachShader(p, mk(v, gl.VERTEX_SHADER)); gl.attachShader(p, mk(f, gl.FRAGMENT_SHADER)); gl.linkProgram(p); return p }
+        const vp = prog(VV, VF), pp = prog(PV, PF);
+        const buf = d => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(d), gl.STATIC_DRAW); return b };
+        const bm = buf(M), bp = buf(P), nm = M.length / 7, np = P.length / 11;
+        function attrs(p, b, stride, list) { gl.useProgram(p); gl.bindBuffer(gl.ARRAY_BUFFER, b); const ls = []; for (const [n, c, o] of list) { const l = gl.getAttribLocation(p, n); if (l < 0) continue; gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, c, gl.FLOAT, false, stride * 4, o * 4); ls.push(l) } return ls }
+        const mul = (a, b) => { const o = new Float32Array(16); for (let i = 0; i < 4; i++)for (let j = 0; j < 4; j++) { let s = 0; for (let k = 0; k < 4; k++)s += a[k * 4 + j] * b[i * 4 + k]; o[i * 4 + j] = s } return o };
+        const st = { yaw: 0, pitch: 0, zoom: 0, drag: false, x: 0, y: 0, t0: performance.now() };
+        cv.onpointerdown = e => { st.drag = true; st.x = e.clientX; st.y = e.clientY; cv.setPointerCapture(e.pointerId) };
+        cv.onpointerup = () => st.drag = false;
+        cv.onpointermove = e => { if (!st.drag) return; st.yaw += (e.clientX - st.x) * .0085; st.pitch = Math.max(-.55, Math.min(.55, st.pitch + (e.clientY - st.y) * .006)); st.x = e.clientX; st.y = e.clientY };
+        cv.addEventListener('wheel', e => { e.preventDefault(); st.zoom = Math.max(-6.5, Math.min(6, st.zoom + Math.sign(e.deltaY) * .75)) }, { passive: false });
+        document.getElementById('rp').onclick = () => { st.t0 = performance.now(); st.yaw = st.pitch = st.zoom = 0 };
+        addEventListener('keydown', e => { if (e.key == 'r' || e.key == 'R') document.getElementById('rp').click() });
+        function frame(now) {
+            const dpr = Math.min(devicePixelRatio || 1, 2), w = Math.floor(cv.clientWidth * dpr), h = Math.floor(cv.clientHeight * dpr);
+            if (cv.width != w || cv.height != h) { cv.width = w; cv.height = h }
+            gl.viewport(0, 0, w, h); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+            const t = (now - st.t0) / 1000, asp = w / h, f = 1 / Math.tan(48 * PI / 360);
+            const proj = new Float32Array([f / asp, 0, 0, 0, 0, f, 0, 0, 0, 0, (80.2) / (.2 - 80), -1, 0, 0, (2 * 80 * .2) / (.2 - 80), 0]);
+            let d = (11.45 - 1.35 * sm(0, 13, t) + st.zoom) * Math.max(1, .7 / asp); d = Math.max(4, d);
+            const ya = Math.sin(t * .45) * .3 + st.yaw, pa = Math.sin(t * .3) * .065 + st.pitch;
+            const ry = [Math.cos(ya), 0, -Math.sin(ya), 0, 0, 1, 0, 0, Math.sin(ya), 0, Math.cos(ya), 0, 0, 0, 0, 1], rx = [1, 0, 0, 0, 0, Math.cos(pa), Math.sin(pa), 0, 0, -Math.sin(pa), Math.cos(pa), 0, 0, 0, 0, 1];
+            const view = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, -.02, -d, 1], mv = mul(view, mul(rx, ry));
+            const reveal = sm(0, 9.5, t) * 1.15;
+            gl.enable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.depthMask(true); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(2.5, 2.5);
+            let ls = attrs(vp, bm, 7, [['aPos', 3, 0], ['aCol', 3, 3], ['aOrder', 1, 6]]);
+            gl.uniformMatrix4fv(gl.getUniformLocation(vp, 'uProj'), false, proj); gl.uniformMatrix4fv(gl.getUniformLocation(vp, 'uMV'), false, mv); gl.uniform1f(gl.getUniformLocation(vp, 'uReveal'), reveal);
+            gl.drawArrays(gl.TRIANGLES, 0, nm); ls.forEach(l => gl.disableVertexAttribArray(l)); gl.disable(gl.POLYGON_OFFSET_FILL);
+            gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE); gl.depthMask(false);
+            ls = attrs(pp, bp, 11, [['aPos', 3, 0], ['aCol', 3, 3], ['aSize', 1, 6], ['aOrder', 1, 7], ['aPhase', 1, 8], ['aType', 1, 9], ['aTrail', 1, 10]]);
+            const U = n => gl.getUniformLocation(pp, n);
+            gl.uniformMatrix4fv(U('uProj'), false, proj); gl.uniformMatrix4fv(U('uMV'), false, mv); gl.uniform1f(U('uTime'), t); gl.uniform1f(U('uReveal'), reveal); gl.uniform1f(U('uScale'), (h / 960) * 1.42);
+            gl.drawArrays(gl.POINTS, 0, np); ls.forEach(l => gl.disableVertexAttribArray(l));
+            requestAnimationFrame(frame)
+        }
+        requestAnimationFrame(frame);
+    </script>
+</body>
+
+</html>
